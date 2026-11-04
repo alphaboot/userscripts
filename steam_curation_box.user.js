@@ -1,6 +1,6 @@
 // ==UserScript==
 // @name         [Steam] AScouts Curations Box
-// @version      4.02
+// @version      4.10
 // @description  Creates a dropdown box to show curator content on Steam store pages
 // @author       alphabetsoup
 // @match        https://store.steampowered.com/app/*
@@ -16,6 +16,9 @@
 
   const CURATORS_JSON_URL =
     "https://raw.githubusercontent.com/alphaboot/userscripts/main/curators.json";
+
+  const WEBSITE_URL = "https://achievement-scouts.com//";
+  const DISCUSSION_URL = "https://discord.gg/ascouts";
 
   function computeSidebarWidth() {
     const bodyWidth = document.body.getBoundingClientRect().width;
@@ -308,25 +311,76 @@
     }
   }
 
-  function extractCurators(doc = document) {
-    const curatorLinks = doc.querySelectorAll(
-      '.steam_curators_block a[href*="/curator/"]',
-    );
+const curatorInfoById = {};
 
-    return Array.from(curatorLinks).map((link) => {
-      const urlParts = link.href.split("/curator/")[1].split("/");
-      const id = urlParts[0].split("-")[0];
-      const name = decodeURIComponent(urlParts[0]);
-      return { id, name };
-    });
-  }
+    function extractCurators(doc = document) {
+      const curatorLinks = doc.querySelectorAll(
+        '.steam_curators_block .steam_curator_icon a[href*="/curator/"]',
+      );
 
-  function buildCuratorElement(curatorData) {
-    const { curator, recommendation, curator_preferences: preferences } = curatorData;
+      return Array.from(curatorLinks).map((link) => {
+        const slug = link.getAttribute("href").split("/curator/")[1].split("/")[0];
+        const id = slug.split("-")[0].split("?")[0];
 
-    if (!curator || !recommendation) {
-      return null;
+        const img = link.querySelector("img");
+        const holder = link.closest(".steam_curator_icon");
+
+        // Small icons: tooltip is `Name - “blurb”`. The selected (medium) icon:
+        // the tooltip is on the <img> and is just the name.
+        const tip =
+          (holder && holder.getAttribute("data-tooltip-text")) ||
+          (img && img.getAttribute("data-tooltip-text")) ||
+          "";
+        const cut = tip.indexOf(" - “");
+        const name =
+          (cut > -1 ? tip.slice(0, cut) : tip).trim() ||
+          decodeURIComponent(slug).replace(/^\d+-/, "").replace(/-/g, " ");
+
+        const shaMatch = img && (img.getAttribute("src") || "").match(/\/([0-9a-f]{40})/);
+
+        curatorInfoById[id] = {
+          name,
+          link: link.href,
+          avatar_sha: shaMatch ? shaMatch[1] : null,
+        };
+
+        return { id, name };
+      });
     }
+
+    function buildCuratorElement(curatorData, node) {
+      const { recommendation } = curatorData;
+      const preferences = curatorData.curator_preferences || {
+        website_url: WEBSITE_URL,
+        discussion_url: DISCUSSION_URL,
+      };
+
+      if (!recommendation) {
+        return null;
+      }
+
+      let curator = curatorData.curator || curatorInfoById[recommendation.clanid];
+
+      if (!curator) {
+        return null;
+      }
+
+      // Steam no longer includes `curator` in data-props; scrape it from the markup
+      if (!curator && node) {
+        const link = node.querySelector('a[href*="/curator/"]');
+        const img = node.querySelector('img[src*="avatars"]');
+        const sha = img && img.getAttribute("src").match(/\/([0-9a-f]{40})_/);
+
+        curator = {
+          name: link ? link.textContent.trim() : "Curator",
+          link: link ? link.getAttribute("href") : null,
+          avatar_sha: sha ? sha[1] : null,
+        };
+      }
+
+      if (!curator) {
+        return null;
+      }
 
     const curatorElement = document.createElement("div");
     curatorElement.className = "referring_curator";
@@ -432,6 +486,7 @@
     curatorBox.id = "curatorContentBox";
 
     referringCurators.forEach((node) => {
+        console.log("NODE OUTER HTML:", node.outerHTML);
       const props = node.getAttribute("data-props");
       if (!props) {
         return;
@@ -439,7 +494,7 @@
 
       try {
         const curatorData = JSON.parse(props);
-        const curatorElement = buildCuratorElement(curatorData);
+        const curatorElement = buildCuratorElement(curatorData, node);
         if (curatorElement) {
           curatorBox.appendChild(curatorElement);
         }
