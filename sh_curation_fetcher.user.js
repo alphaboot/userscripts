@@ -1,6 +1,6 @@
 // ==UserScript==
 // @name         [SH] AScouts Curation Fetcher
-// @version      4.01
+// @version      4.10
 // @description  Display curations on SteamHunters
 // @author       alphabetsoup
 // @match        https://steamhunters.com/apps/*
@@ -24,6 +24,11 @@
 
   const steamUrl = `https://store.steampowered.com/app/${appId}/`;
   const parser = new DOMParser();
+
+  const WEBSITE_URL = "https://achievement-scouts.com/";
+  const DISCUSSION_URL = "https://discord.gg/ascouts";
+
+  const curatorInfoById = {};
 
   let container;
   let contentWrapper;
@@ -275,9 +280,19 @@
   }
 
   function buildCuratorElement(curatorData) {
-    const { curator, recommendation, curator_preferences: preferences } = curatorData;
+    const { recommendation } = curatorData;
+    const preferences = curatorData.curator_preferences || {
+      website_url: WEBSITE_URL,
+      discussion_url: DISCUSSION_URL,
+    };
 
-    if (!curator || !recommendation) {
+    if (!recommendation) {
+      return null;
+    }
+
+    const curator = curatorData.curator || curatorInfoById[recommendation.clanid];
+
+    if (!curator) {
       return null;
     }
 
@@ -425,12 +440,33 @@
         const steamCuratorsBlock = doc.querySelector(".steam_curators_block");
         if (!steamCuratorsBlock) return;
 
-        const links = steamCuratorsBlock.querySelectorAll('a[href*="/curator/"]');
+        const links = steamCuratorsBlock.querySelectorAll(
+          '.steam_curator_icon a[href*="/curator/"]',
+        );
 
         links.forEach((link) => {
-          const url = new URL(link.href);
-          const fullCuratorID = url.pathname.split("/")[2];
-          const curatorID = fullCuratorID.split("-")[0];
+          const href = link.getAttribute("href");
+          const slug = href.split("/curator/")[1].split("/")[0];
+          const curatorID = slug.split("-")[0].split("?")[0];
+
+          // Record name / link / avatar from the server-rendered markup
+          const img = link.querySelector("img");
+          const holder = link.closest(".steam_curator_icon");
+          const tip =
+            (holder && holder.getAttribute("data-tooltip-text")) ||
+            (img && img.getAttribute("data-tooltip-text")) ||
+            "";
+          const cut = tip.indexOf(" - “");
+          const name =
+            (cut > -1 ? tip.slice(0, cut) : tip).trim() ||
+            decodeURIComponent(slug).replace(/^\d+-/, "").replace(/-/g, " ");
+          const shaMatch = img && (img.getAttribute("src") || "").match(/\/([0-9a-f]{40})/);
+
+          curatorInfoById[curatorID] = {
+            name,
+            link: href.split("?")[0],
+            avatar_sha: shaMatch ? shaMatch[1] : null,
+          };
 
           if (predefinedIds.has(curatorID) && !fetchedIds.has(curatorID)) {
             fetchedIds.add(curatorID);
