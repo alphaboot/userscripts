@@ -2,7 +2,7 @@
 // @name         Trackers Everywhere+++
 // @namespace    https://completionist.me/tools
 // @icon         https://completionist.me/images/completionist-logo-120.png
-// @version      3.50.3
+// @version      3.50.4
 // @description  Trackers Everywhere integration
 // @author       luchaos
 // @match        https://completionist.me/steam/*
@@ -256,7 +256,7 @@ var steamCommunity = (function () {
     selector: 'div.HRBMC8-sveg-.Qhm6jOAQZog-',
     iconSize: 18,
     linkClass: 'userscript-btn',
-    css: 'top:8px;right:8px;flex-wrap:wrap;justify-content:flex-end;max-width:100%',
+    css: 'top:8px;right:18px;flex-wrap:wrap;justify-content:flex-end;max-width:100%',
   }
   var reactWorkshop = {
     key: 'react-workshop',
