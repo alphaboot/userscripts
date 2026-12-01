@@ -1,6 +1,6 @@
 // ==UserScript==
 // @name         [Steam] Add Achievement Links
-// @version      1.90
+// @version      1.91
 // @description  Adds achievements links to Steam store reviews and Steam community
 // @author       alphabetsoup
 // @match        https://store.steampowered.com/app/*
@@ -21,25 +21,37 @@
 
     // REVIEWS
     function addAchievementsLinkToReviews() {
-        const observer = new MutationObserver(() => {
-            document.querySelectorAll('._1FJB6124h53YHFICMSC1Nv').forEach(review => {
-                if (!review.querySelector('.num_achievements')) {
-                    const container = review.closest('._4pj7vPPl2cD7Orooy3rbL');
-                    const profileLink = container.querySelector(':scope > a');
-                    if (profileLink) {
-                        const profileURL = profileLink.href;
-                        const achievementsURL = `${profileURL}stats/${appid}/achievements/`;
-                        const achievementLink = document.createElement('a');
-                        achievementLink.className = '_24Z0sYrwo1ALn7WkF98RaU num_achievements';
-                        achievementLink.href = achievementsURL;
-                        achievementLink.target = '_blank';
-                        achievementLink.textContent = 'View Achievements';
+        const processed = new WeakSet();
 
-                        review.appendChild(achievementLink);
-                    }
-                }
+        function addLinks() {
+            // Each review header contains a "/recommended" link ("X reviews")
+            document.querySelectorAll('a[href*="/recommended"]').forEach(recLink => {
+                // Header container: the element holding the avatar link and the name link
+                const header = recLink.closest('div[class*="Panel"]')?.parentElement?.parentElement;
+                if (!header || processed.has(header)) return;
+
+                const profileLink = header.querySelector('a[data-miniprofile]');
+                if (!profileLink) return;
+
+                if (header.querySelector('.num_achievements')) return;
+                processed.add(header);
+
+                // Ensure trailing slash
+                const base = profileLink.href.replace(/\/?$/, '/');
+                const achievementLink = document.createElement('a');
+                achievementLink.className = 'num_achievements';
+                achievementLink.href = `${base}stats/${appid}/achievements/`;
+                achievementLink.target = '_blank';
+                achievementLink.textContent = 'View Achievements';
+                achievementLink.style.cssText = 'color: #c6dbf4;font-size: 11px;line-height: 17px;';
+
+                // Put it next to the "X reviews" link
+                recLink.parentElement.appendChild(achievementLink);
             });
-        });
+        }
+
+        addLinks();
+        const observer = new MutationObserver(addLinks);
         observer.observe(document.body, { childList: true, subtree: true });
     }
 
