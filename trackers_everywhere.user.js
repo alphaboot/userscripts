@@ -2,7 +2,7 @@
 // @name         Trackers Everywhere+++
 // @namespace    https://completionist.me/tools
 // @icon         https://completionist.me/images/completionist-logo-120.png
-// @version      3.50.4
+// @version      3.51
 // @description  Trackers Everywhere integration
 // @author       luchaos
 // @match        https://completionist.me/steam/*
@@ -214,6 +214,30 @@ var steamCommunity = (function () {
     return steam.userInstanceProfileId(profileId)
   }
 
+  // Resolve a vanity name to a steamid64 (numeric ids pass straight through)
+  var resolveSteamId = function (idOrVanity) {
+    if (/^\d+$/.test(idOrVanity)) {
+      return $.Deferred().resolve(idOrVanity).promise()
+    }
+    var cacheKey = 'userscript.steamid.' + idOrVanity
+    try {
+      var cached = sessionStorage.getItem(cacheKey)
+      if (cached) return $.Deferred().resolve(cached).promise()
+    } catch (e) {}
+
+    var d = $.Deferred()
+    $.ajax({url: '/id/' + encodeURIComponent(idOrVanity) + '/?xml=1', dataType: 'xml'})
+      .done(function (xml) {
+        var node = xml.getElementsByTagName('steamID64')[0]
+        var steamId = node && node.textContent.trim()
+        if (!steamId) return d.resolve(null)
+        try { sessionStorage.setItem(cacheKey, steamId) } catch (e) {}
+        d.resolve(steamId)
+      })
+      .fail(function () { d.resolve(null) })
+    return d.promise()
+  }
+
   var showWrongSteamIdMessage = function (wrong, correct) {
     if ($('body > .userscript-steamid-message').length) return
     $('body').prepend(
@@ -374,7 +398,22 @@ var steamCommunity = (function () {
     appRoute(new RegExp('^/' + USER + '/recommended/(\\d+)'), linkBoxPlacement(legacyHeader)),
 
     // New React pages
-    appRoute(new RegExp('^/(?:' + USER + '/)?achievements/(\\d+)'), linkBoxPlacement(reactAchievements)),
+    // Profile achievements: /id/<vanity>/achievements/<appid> or /profiles/<steamid64>/achievements/<appid>
+    {
+      pattern: /^\/(?:id|profiles)\/([^/]+)\/achievements\/(\d+)/,
+      resolve: function (m) {
+        var appId = m[2]
+        return resolveSteamId(m[1]).then(function (steamId) {
+          return steamId ? {profileId: steamId, appId: appId} : {appId: appId} // fall back to the app link
+        })
+      },
+      link: function (provider) { return provider.steamAppLink() },
+      run: function (provider, ctx, href) { linkBoxPlacement(reactAchievements)(provider, href) },
+    },
+
+    // Global achievements page (no profile)
+    appRoute(/^\/achievements\/(\d+)/, linkBoxPlacement(reactAchievements)),
+    // Global achievements page (no profile)
     appRoute(/^\/app\/(\d+)\/workshop(?:\/|$)/, linkBoxPlacement(reactWorkshop)),
 
     // Community hub: /app/<appid> and its other sub-pages. Must stay AFTER /workshop above.
@@ -391,19 +430,26 @@ var steamCommunity = (function () {
       var m = path.match(route.pattern)
       if (!m) continue
 
-      var ctx = route.resolve(m)
-      if (!ctx) return // right page, but no id found: do nothing
-
       var providerKey = provider.id + '-' + id
       if ($('head meta[content="' + providerKey + '"]').length) return
 
-      provider.params(ctx)
-      var href = route.link(provider)
-      if (!href) return // provider has no link for this kind of page
+      var finish = function (route, provider, providerKey, ctx) {
+        if (!ctx) return // right page, but no id found: do nothing
+        if ($('head meta[content="' + providerKey + '"]').length) return
+        provider.params(ctx)
+        var href = route.link(provider)
+        if (!href) return // provider has no link for this kind of page
+        provider.banner()
+        route.run(provider, ctx, href)
+        $('head').append('<meta name="userscript" content="' + providerKey + '">')
+      }
 
-      provider.banner()
-      route.run(provider, ctx, href)
-      $('head').append('<meta name="userscript" content="' + providerKey + '">')
+      var ctx = route.resolve(m)
+      if (ctx && typeof ctx.then === 'function') {
+        ctx.then(finish.bind(null, route, provider, providerKey))
+      } else {
+        finish(route, provider, providerKey, ctx)
+      }
       return
     }
   }
@@ -514,7 +560,9 @@ const astats = (function () {
   }
 
   const steamAppLink = function (appId, profileId) {
-    return 'https://astats.astats.nl/astats/Steam_Game_Info.php?Tab=2' + (profileId ? '&SteamID64' + profileId : '') + '&AppID=' + (appId || _appId) + '&utm_campaign=userscript'
+    const linkProfileId = profileId || _profileId
+    const numeric = linkProfileId && /^\d+$/.test(linkProfileId)
+    return 'https://astats.astats.nl/astats/Steam_Game_Info.php?Tab=2' + (numeric ? '&SteamID64=' + linkProfileId : '') + '&AppID=' + (appId || _appId) + '&utm_campaign=userscript'
   }
 
   const steamProfileLink = function (profileId) {
@@ -1952,7 +2000,13 @@ const steamhunters = function () {
 
   const steamAppLink = function (appId, profileId) {
     const linkProfileId = profileId || _profileId
-    return 'https://steamhunters.com/' + (linkProfileId ? 'profiles/' + linkProfileId + '/' : '') + 'stats/' + (appId || _appId) + '?utm_campaign=userscript'
+    const linkAppId = appId || _appId
+    if (!linkProfileId) {
+      return 'https://steamhunters.com/stats/' + linkAppId + '?utm_campaign=userscript'
+    }
+    // numeric = steamid64 -> /profiles/, otherwise vanity -> /id/
+    const prefix = /^\d+$/.test(linkProfileId) ? 'profiles/' : 'id/'
+    return 'https://steamhunters.com/' + prefix + linkProfileId + '/apps/' + linkAppId + '/achievements?utm_campaign=userscript'
   }
 
   const steamProfileLink = function (profileId) {
