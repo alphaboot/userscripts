@@ -413,7 +413,7 @@ var steamCommunity = (function () {
 
     // Global achievements page (no profile)
     appRoute(/^\/achievements\/(\d+)/, linkBoxPlacement(reactAchievements)),
-    // Global achievements page (no profile)
+    // Workshop
     appRoute(/^\/app\/(\d+)\/workshop(?:\/|$)/, linkBoxPlacement(reactWorkshop)),
 
     // Community hub: /app/<appid> and its other sub-pages. Must stay AFTER /workshop above.
