@@ -1,6 +1,6 @@
 // ==UserScript==
 // @name         Holodex Video Sorter
-// @version      2.02
+// @version      2.3
 // @description  Sort videos on Holodex by viewers or duration (without refresh)
 // @author       alphabetsoup
 // @match        https://holodex.net/*
@@ -13,91 +13,63 @@
 (function() {
     'use strict';
 
-    // Function to parse the "live-viewers" text into a numeric value
-    function parseViewers(viewerText) {
-        if (!viewerText) return 0;
-
-        // Clean the input to remove extra characters like "•" and "Watching"
-        const cleanedText = viewerText.replace(/[^\d.K]/g, '').trim();
-
-        if (cleanedText.includes('K')) {
-            return parseFloat(cleanedText.replace('K', '')) * 1000;
-        } else {
-            return parseInt(cleanedText, 10);
-        }
+    // "• 1.2K Watching" -> 1200 (0 if there's no number)
+    function parseViewers(text) {
+        const match = text.replace(/,/g, '').match(/(\d+(?:\.\d+)?)\s*([KM])?/);
+        if (!match) return 0;
+        return Number(match[1]) * ({ K: 1e3, M: 1e6 }[match[2]] || 1);
     }
 
-    // Function to parse the "video-duration-live" into seconds
-    function parseDuration(durationText) {
-        if (!durationText) return 0;
-        const parts = durationText.split(':').map(Number);
-        if (parts.length === 3) return parts[0] * 3600 + parts[1] * 60 + parts[2];
-        if (parts.length === 2) return parts[0] * 60 + parts[1];
-        return parts[0]; // In case it's just seconds (unlikely but possible)
+    // "1:02:03" -> 3723 (0 if blank or not a time)
+    function parseDuration(text) {
+        return text.trim().split(':').reduce((total, part) => total * 60 + Number(part), 0) || 0;
     }
 
-    // Sort videos based on the chosen criteria
-    function sortVideos(byViewers, reverse = false) {
-        const videoContainer = document.querySelector('.row.video-row');
-        const videoCards = Array.from(videoContainer.querySelectorAll('.video-col'));
+    const SORTS = {
+        Viewers: { selector: '.live-viewers', parse: parseViewers },
+        Duration: { selector: '.video-duration-live', parse: parseDuration }
+    };
 
-        videoCards.sort((a, b) => {
-            const aViewers = parseViewers(a.querySelector('.live-viewers')?.textContent || '');
-            const bViewers = parseViewers(b.querySelector('.live-viewers')?.textContent || '');
-            const aDuration = parseDuration(a.querySelector('.video-duration-live')?.textContent || '');
-            const bDuration = parseDuration(b.querySelector('.video-duration-live')?.textContent || '');
+    let mode = 'Duration';
 
-            let compare = 0;
-            if (byViewers) {
-                compare = bViewers - aViewers;
-            } else {
-                compare = bDuration - aDuration;
-            }
-            return reverse ? -compare : compare;
-        });
+    function sortVideos() {
+        const row = document.querySelector('.row.video-row');
+        if (!row) return;
 
-        // Re-append the sorted video cards
-        videoCards.forEach(card => videoContainer.appendChild(card));
+        const { selector, parse } = SORTS[mode];
+        const direction = reverse.checked ? -1 : 1;
+
+        // Read each card once, sort, then move them all in a single DOM operation
+        const sorted = Array.from(row.querySelectorAll('.video-col'), card => ({
+            card,
+            value: parse(card.querySelector(selector)?.textContent || '')
+        })).sort((a, b) => direction * (b.value - a.value));
+
+        row.append(...sorted.map(item => item.card));
     }
 
-    // Create the sort button and checkbox
-    const controlContainer = document.createElement('div');
-    controlContainer.style.position = 'fixed';
-    controlContainer.style.top = '10px';
-    controlContainer.style.right = '335px';
-    controlContainer.style.background = 'rgba(0, 0, 0, 0.7)';
-    controlContainer.style.padding = '10px';
-    controlContainer.style.borderRadius = '5px';
-    controlContainer.style.color = 'white';
-    controlContainer.style.zIndex = '1000';
+    const controls = document.createElement('div');
+    controls.style.cssText = 'position:fixed; top:10px; right:335px; z-index:1000; padding:10px;' +
+        'border-radius:5px; background:rgba(0,0,0,.7); color:#fff';
 
-    const sortButton = document.createElement('button');
-    sortButton.textContent = 'Duration';
-    sortButton.style.marginRight = '10px';
-    sortButton.style.cursor = 'pointer';
+    const button = document.createElement('button');
+    button.textContent = mode;
+    button.style.cssText = 'margin-right:10px; cursor:pointer';
 
-    const reverseCheckbox = document.createElement('input');
-    reverseCheckbox.type = 'checkbox';
-    reverseCheckbox.id = 'reverseSort';
-    const reverseLabel = document.createElement('label');
-    reverseLabel.textContent = 'Reverse';
-    reverseLabel.htmlFor = 'reverseSort';
+    const reverse = document.createElement('input');
+    reverse.type = 'checkbox';
 
-    controlContainer.appendChild(sortButton);
-    controlContainer.appendChild(reverseCheckbox);
-    controlContainer.appendChild(reverseLabel);
-    document.body.appendChild(controlContainer);
+    const label = document.createElement('label');
+    label.append(reverse, ' Reverse');
 
-    let sortByViewers = true;
+    controls.append(button, label);
+    document.body.appendChild(controls);
 
-    // Add event listeners
-    sortButton.addEventListener('click', () => {
-        sortVideos(sortByViewers, reverseCheckbox.checked);
-        sortByViewers = !sortByViewers;
-        sortButton.textContent = sortByViewers ? 'Duration' : 'Viewers';
+    button.addEventListener('click', () => {
+        mode = mode === 'Viewers' ? 'Duration' : 'Viewers';
+        button.textContent = mode;
+        sortVideos();
     });
 
-    reverseCheckbox.addEventListener('change', () => {
-        sortVideos(!sortByViewers, reverseCheckbox.checked);
-    });
+    reverse.addEventListener('change', sortVideos);
 })();
