@@ -1,6 +1,6 @@
 // ==UserScript==
 // @name         [SH] Copy Achievement Text
-// @version      2.00
+// @version      2.10
 // @description  Copy api names or achievement names and descriptions to clipboard with a button
 // @author       alphabetsoup
 // @match        https://steamhunters.com/*/achievements*
@@ -13,7 +13,7 @@
     "use strict";
 
     // Find the target div to prepend the button
-    var targetDiv = document.querySelector('.col-md-4.col-lg-3[style="padding-top: 10px;"]');
+    var targetDiv = document.querySelector('div.col-md-4.col-lg-3');
 
     // Create the buttons
     var textButton = document.createElement("button");
@@ -39,7 +39,10 @@
 
     // Container to hold buttons and message
     var buttonContainer = document.createElement("span");
-    buttonContainer.style.display = "inline-block";
+    buttonContainer.className = "h-margin";
+    buttonContainer.style.display = "flex";
+    buttonContainer.style.alignItems = "center";
+    buttonContainer.style.flexWrap = "nowrap";
     targetDiv.prepend(buttonContainer);
 
     // Create and add buttons
