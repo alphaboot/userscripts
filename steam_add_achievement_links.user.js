@@ -1,168 +1,180 @@
 // ==UserScript==
 // @name         [Steam] Add Achievement Links
-// @version      1.91
-// @description  Adds achievements links to Steam store reviews and Steam community
+// @version      2.0
+// @description  Adds achievement links to Steam store reviews, community hubs and user content
 // @author       alphabetsoup
 // @match        https://store.steampowered.com/app/*
 // @match        https://steamcommunity.com/app/*
+// @match        https://steamcommunity.com/sharedfiles/filedetails/?id=*
 // @grant        GM_addStyle
+// @run-at       document-idle
 // @updateURL    https://raw.githubusercontent.com/alphaboot/userscripts/main/steam_add_achievement_links.user.js
 // @downloadURL  https://raw.githubusercontent.com/alphaboot/userscripts/main/steam_add_achievement_links.user.js
 // ==/UserScript==
-
-(function() {
+ 
+(function () {
     'use strict';
-
-    // Extract the appid from the URL
-    const appidMatch = window.location.pathname.match(/\/app\/(\d+)/);
-    const appid = appidMatch ? appidMatch[1] : null;
-
-    if (!appid) return;
-
-    // REVIEWS
-    function addAchievementsLinkToReviews() {
-        const processed = new WeakSet();
-
-        function addLinks() {
-            // Each review header contains a "/recommended" link ("X reviews")
-            document.querySelectorAll('a[href*="/recommended"]').forEach(recLink => {
-                // Header container: the element holding the avatar link and the name link
-                const header = recLink.closest('div[class*="Panel"]')?.parentElement?.parentElement;
-                if (!header || processed.has(header)) return;
-
-                const profileLink = header.querySelector('a[data-miniprofile]');
-                if (!profileLink) return;
-
-                if (header.querySelector('.num_achievements')) return;
-                processed.add(header);
-
-                // Ensure trailing slash
-                const base = profileLink.href.replace(/\/?$/, '/');
-                const achievementLink = document.createElement('a');
-                achievementLink.className = 'num_achievements';
-                achievementLink.href = `${base}stats/${appid}/achievements/`;
-                achievementLink.target = '_blank';
-                achievementLink.textContent = 'View Achievements';
-                achievementLink.style.cssText = 'color: #c6dbf4;font-size: 11px;line-height: 17px;';
-
-                // Put it next to the "X reviews" link
-                recLink.parentElement.appendChild(achievementLink);
-            });
-        }
-
-        addLinks();
-        const observer = new MutationObserver(addLinks);
-        observer.observe(document.body, { childList: true, subtree: true });
+ 
+    const LINK_TEXT = 'View Achievements';
+    const PROFILE_SELECTOR =
+        'a[href*="steamcommunity.com/id/"], a[href*="steamcommunity.com/profiles/"]';
+ 
+    /* ========== Shared helpers ========== */
+ 
+    // Builds a user's achievements URL, with or without a trailing slash on the profile URL
+    function achievementsURL(profileURL, appid) {
+        return `${profileURL.replace(/\/?$/, '/')}stats/${appid}/achievements/`;
     }
-
-    // THREADS
-    function addAchievementsLinkToPopup() {
-        function processPopups() {
-            document.querySelectorAll('.popup_body.popup_menu').forEach(node => {
-                if (!node.querySelector('.achievements_link')) {
-                    const profileLink = node.querySelector(
-                        'a[href*="steamcommunity.com/id/"], a[href*="steamcommunity.com/profiles/"]'
-                    );
-
-                    if (profileLink) {
-                        const profileURL = profileLink.href;
-                        const achievementsURL = `${profileURL}/stats/${appid}/achievements/`;
-
-                        const achievementMenuItem = document.createElement('a');
-                        achievementMenuItem.href = achievementsURL;
-                        achievementMenuItem.className = 'popup_menu_item tight achievements_link';
-                        achievementMenuItem.textContent = 'View Achievements';
-
-                        node.appendChild(achievementMenuItem);
-                    }
-                }
-            });
-        }
-
-        // Run once initially
-        processPopups();
-
-        // Observe DOM changes
-        const observer = new MutationObserver(() => {
-            processPopups();
-        });
-
-        observer.observe(document.body, {
-            childList: true,
-            subtree: true
+ 
+    function createLink(profileURL, appid, className, text = LINK_TEXT) {
+        const link = document.createElement('a');
+        link.href = achievementsURL(profileURL, appid);
+        link.className = className;
+        link.textContent = text;
+        link.target = '_blank';
+        return link;
+    }
+ 
+    // Runs a function now, and again whenever elements are added to the page
+    function runOnPageChanges(callback) {
+        callback();
+        new MutationObserver(callback).observe(document.body, { childList: true, subtree: true });
+    }
+ 
+    /* ========== Store page: reviews ========== */
+ 
+    function addToReviews(appid) {
+        // Each review header contains a "/recommended" link ("X reviews")
+        document.querySelectorAll('a[href*="/recommended"]').forEach(recLink => {
+            const header = recLink.closest('div[class*="Panel"]')?.parentElement?.parentElement;
+            if (!header || header.querySelector('.num_achievements')) return;
+ 
+            const profileLink = header.querySelector('a[data-miniprofile]');
+            if (!profileLink) return;
+ 
+            const link = createLink(profileLink.href, appid, 'num_achievements');
+            recLink.parentElement.appendChild(link);
         });
     }
-
-    // MEDIA
-    function addAchievementsLinkToAppHubFriends() {
-        const observer = new MutationObserver(() => {
-            document.querySelectorAll('.apphub_friend_block').forEach(friendBlock => {
-                if (!friendBlock.querySelector('.apphub_achievements_link')) {
-                    const profileLink = friendBlock.querySelector('a[href*="steamcommunity.com/id/"], a[href*="steamcommunity.com/profiles/"]');
-                    if (profileLink) {
-                        const profileURL = profileLink.href;
-                        const achievementsURL = `${profileURL}stats/${appid}/achievements/`;
-                        const achievementLink = document.createElement('div');
-                        achievementLink.className = 'apphub_CardContentMoreLink apphub_achievements_link';
-                        achievementLink.innerHTML = `<a href="${achievementsURL}" target="_blank">View Achievements</a>`;
-
-                        friendBlock.appendChild(achievementLink);
-                    }
-                }
-            });
+ 
+    /* ========== Community hub: discussion popup menus ========== */
+ 
+    function addToPopupMenus(appid) {
+        document.querySelectorAll('.popup_body.popup_menu').forEach(menu => {
+            if (menu.querySelector('.achievements_link')) return;
+ 
+            const profileLink = menu.querySelector(PROFILE_SELECTOR);
+            if (!profileLink) return;
+ 
+            const link = createLink(profileLink.href, appid, 'popup_menu_item tight achievements_link');
+            link.removeAttribute('target'); // menu items open in the same tab
+            menu.appendChild(link);
         });
-        observer.observe(document.body, { childList: true, subtree: true });
     }
-
-    // Function to apply the class to the last matching element inside each .apphub_friend_block
-    function updateLastChildClass() {
+ 
+    /* ========== Community hub: media cards ========== */
+ 
+    function addToMediaCards(appid) {
         document.querySelectorAll('.apphub_friend_block').forEach(block => {
+            if (!block.querySelector('.apphub_achievements_link')) {
+                const profileLink = block.querySelector(PROFILE_SELECTOR);
+                if (profileLink) {
+                    const wrapper = document.createElement('div');
+                    wrapper.className = 'apphub_CardContentMoreLink apphub_achievements_link';
+                    wrapper.appendChild(createLink(profileLink.href, appid, ''));
+                    block.appendChild(wrapper);
+                }
+            }
+ 
+            // Mark the last link in the card so its spacing can be removed
             const links = block.querySelectorAll('.apphub_CardContentMoreLink');
             if (links.length > 1) {
-                links.forEach(link => link.classList.remove('last-child-conditional')); // Remove existing class
-                links[links.length - 1].classList.add('last-child-conditional'); // Apply to last one
+                links.forEach((link, i) =>
+                    link.classList.toggle('last-child-conditional', i === links.length - 1));
             }
         });
     }
-
-    // Create a MutationObserver to watch for changes in the document
-    const observer = new MutationObserver((mutationsList) => {
-        for (const mutation of mutationsList) {
-            if (mutation.type === 'childList' || mutation.type === 'subtree') {
-                updateLastChildClass(); // Reapply class when elements are added
-            }
-        }
-    });
-
-    // Start observing the entire document for changes
-    observer.observe(document.body, { childList: true, subtree: true });
-
-    // Run the function initially in case elements already exist
-    updateLastChildClass();
-
+ 
+    /* ========== User content page: creators sidebar ========== */
+ 
+    function addToCreators() {
+        // This page's URL has no appid, so read it from the store link
+        const appid = document.querySelector('a[data-appid]')?.dataset.appid;
+        if (!appid) return;
+ 
+        document.querySelectorAll('.creatorsBlock .friendBlock').forEach(creator => {
+            const profileLink = creator.querySelector('a.friendBlockLinkOverlay');
+            if (!profileLink) return;
+ 
+            creator.style.position = 'relative'; // anchors the trophy to this block
+            creator.appendChild(createLink(profileLink.href, appid, 'viewAchievementsLink', '🏆'));
+        });
+    }
+ 
+    /* ========== Styles ========== */
+ 
     GM_addStyle(`
-        .apphub_CardContentMoreLink {
-            display: inline-flex; /* Use inline-flex to prevent affecting the parent layout */
-            align-items: center;  /* Vertically align the content */
-            justify-content: flex-start; /* Align items to the left (or adjust as needed) */
-            margin-right: 10px; /* Adjust spacing between links */
+        /* Store reviews */
+        .num_achievements {
+            color: #c6dbf4;
+            font-size: 11px;
+            line-height: 17px;
+        }
+ 
+        /* Media cards */
+        .apphub_friend_block .apphub_CardContentMoreLink {
+            display: inline-flex;
+            align-items: center;
+            justify-content: flex-start;
+            margin-right: 10px;
             vertical-align: top;
         }
-
-        .apphub_CardContentMoreLink.last-child-conditional {
-            padding-left: 0; /* Remove margin from the last link */
-            margin-right: 0; /* Remove margin from the last link */
+ 
+        .apphub_friend_block .apphub_CardContentMoreLink.last-child-conditional {
+            padding-left: 0;
+            margin-right: 0;
         }
-
+ 
         .apphub_friend_block_container {
             max-width: 100%;
         }
+ 
+        /* Creators sidebar */
+        .viewAchievementsLink {
+            position: absolute;
+            right: 3px;
+            bottom: 3px;
+            z-index: 20; /* above the profile overlay */
+            padding: 4px;
+            border-radius: 3px;
+            background: rgba(0, 0, 0, 0.5);
+            color: #66c0f4;
+            font-family: 'Motiva Sans', Arial, sans-serif;
+            font-size: 14px;
+            text-decoration: none;
+            pointer-events: auto;
+        }
     `);
-
-    if (window.location.hostname.includes('store.steampowered.com')) {
-        addAchievementsLinkToReviews();
-    } else if (window.location.hostname.includes('steamcommunity.com')) {
-        addAchievementsLinkToPopup();
-        addAchievementsLinkToAppHubFriends();
+ 
+    /* ========== Start: pick what to run for this page ========== */
+ 
+    const { hostname, pathname } = window.location;
+ 
+    if (pathname.startsWith('/sharedfiles/')) {
+        addToCreators();
+        return;
+    }
+ 
+    const appid = pathname.match(/\/app\/(\d+)/)?.[1];
+    if (!appid) return;
+ 
+    if (hostname === 'store.steampowered.com') {
+        runOnPageChanges(() => addToReviews(appid));
+    } else {
+        runOnPageChanges(() => {
+            addToPopupMenus(appid);
+            addToMediaCards(appid);
+        });
     }
 })();
+ 
