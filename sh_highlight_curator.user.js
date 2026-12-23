@@ -1,6 +1,6 @@
 // ==UserScript==
 // @name         [SH] Highlight Curator
-// @version      3.02
+// @version      3.03
 // @description  Highlight curated games on SteamHunters
 // @author       alphabetsoup
 // @match        https://steamhunters.com/*/games*
@@ -53,26 +53,7 @@
             }
 
             function addImportButton() {
-                createStyledButton("Import Data", 80, fetchCuratorData);
-            }
-
-            let statusBox;
-
-            function updateStatus(msg) {
-                if (!statusBox) {
-                    statusBox = document.createElement("div");
-                    statusBox.style.position = "fixed";
-                    statusBox.style.bottom = "10px";
-                    statusBox.style.right = "10px";
-                    statusBox.style.zIndex = 10000;
-                    statusBox.style.background = "rgba(0,0,0,0.8)";
-                    statusBox.style.color = "white";
-                    statusBox.style.padding = "8px 12px";
-                    statusBox.style.borderRadius = "6px";
-                    statusBox.style.fontSize = "14px";
-                    document.body.appendChild(statusBox);
-                }
-                statusBox.textContent = msg;
+                const button = createStyledButton("Import Data", 80, () => fetchCuratorData(button));
             }
 
             function hexToRgbA(hex, alpha) {
@@ -120,42 +101,44 @@
                 });
             }
 
-            async function fetchCuratorData() {
-                let allData = [];
-                updateStatus(`Fetching curations data…`);
-                await new Promise((resolve) => {
-                    GM_xmlhttpRequest({
-                        method: "GET",
-                        url: "https://achievement-scouts.com/api/alphaboot/curations.json",
-                        onload: function (res) {
-                            try {
-                                const data = JSON.parse(res.responseText);
-                                if (Array.isArray(data)) {
-                                    for (const rec of data) {
-                                        if (rec.app_id != null && rec.clan_id != null) {
-                                            allData.push({
-                                                appid: rec.app_id,
-                                                curator: rec.clan_id,
-                                            });
-                                        }
-                                    }
+            async function fetchCuratorData(button) {
+                button.disabled = true;
+                button.textContent = "Fetching…";
+
+                try {
+                    const allData = await new Promise((resolve, reject) => {
+                        GM_xmlhttpRequest({
+                            method: "GET",
+                            url: "https://achievement-scouts.com/api/alphaboot/curations.json",
+                            onload: function (res) {
+                                try {
+                                    const data = JSON.parse(res.responseText);
+                                    if (!Array.isArray(data)) throw new Error("Unexpected response format");
+                                    resolve(
+                                        data
+                                            .filter((rec) => rec.app_id != null && rec.clan_id != null)
+                                            .map((rec) => ({ appid: rec.app_id, curator: rec.clan_id }))
+                                    );
+                                } catch (e) {
+                                    reject(e);
                                 }
-                            } catch (e) {
-                                console.error("Parse error:", e);
-                            }
-                            resolve();
-                        },
-                        onerror: function (err) {
-                            console.error("Request failed:", err);
-                            resolve();
-                        },
+                            },
+                            onerror: reject,
+                            ontimeout: reject,
+                        });
                     });
-                });
-                GM_setValue("curatorData", JSON.stringify(allData));
-                console.log("Stored curatorData:", allData);
-                updateStatus(`✅ Done! Stored ${allData.length} entries`);
+
+                    GM_setValue("curatorData", JSON.stringify(allData));
+                    console.log("Stored curatorData:", allData);
+                    button.textContent = `✅ Stored ${allData.length} entries`;
+                } catch (e) {
+                    console.error("Import failed:", e);
+                    button.textContent = "❌ Failed";
+                }
+
                 setTimeout(() => {
-                    if (statusBox) statusBox.remove();
+                    button.textContent = "Import Data";
+                    button.disabled = false;
                 }, 5000);
             }
 
